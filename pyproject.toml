@@ -1,0 +1,46 @@
+[build-system]
+requires = ["setuptools>=64", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "rag-cli"
+version = "0.1.0"
+description = "A standalone CLI that wraps the raganything library as the `rag` command."
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+authors = [{ name = "rag-skill" }]
+keywords = ["rag", "raganything", "knowledge-graph", "cli"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Command Line Interface",
+]
+dependencies = []
+
+[project.optional-dependencies]
+# The heavy backend. Install with: pip install -e ".[rag]"
+rag = ["raganything>=1.4.5,<2"]
+dev = ["pytest>=7.0", "pytest-asyncio>=0.23"]
+
+[project.scripts]
+rag = "rag_cli.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/HKUDS/RAG-Anything"
+
+[tool.setuptools.packages.find]
+include = ["rag_cli*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+python_files = ["test*.py"]
+asyncio_mode = "auto"
