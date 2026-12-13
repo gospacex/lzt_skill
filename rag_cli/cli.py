@@ -14,6 +14,7 @@ from typing import Any, Callable
 from . import __version__
 from ._deps import RagUnavailable
 from .client import quiet_backend_logging
+from .config import load_dotenv, model_config_issues, RagConfig
 from .commands import build as build_cmd
 from .commands import index as index_cmd
 from .commands import parse as parse_cmd
@@ -124,11 +125,58 @@ def _build_index_action_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _needs_model_config(tokens: list[str]) -> bool:
+    """True when the invoked command calls the LLM/embedding and so needs model config.
+
+    ``build`` (unless ``--dry-run``), ``query``, and ``index <path>`` all call
+    the model. ``index`` action subcommands (extensions/status/delete) and
+    ``build --dry-run`` (parse-only) do not.
+    """
+
+    if not tokens:
+        return False
+    cmd = tokens[0]
+    if cmd == "build":
+        return "--dry-run" not in tokens
+    if cmd == "query":
+        return True
+    if cmd == "index":
+        return len(tokens) > 1 and tokens[1] not in index_cmd.ACTION_NAMES
+    return False
+
+
+def _remind_missing_model_config(tokens: list[str]) -> None:
+    """Warn before a model-dependent command if its model config is incomplete.
+
+    Prints a short reminder to stderr and continues (does not block) so the
+    user sees what is missing before a potentially long or failing run.
+    """
+
+    if not _needs_model_config(tokens):
+        return
+    issues = model_config_issues(RagConfig.from_env())
+    if not issues:
+        return
+    print("Config reminder: the following model/endpoint settings are missing;",
+          file=sys.stderr)
+    print("the command may fail. Check `rag config --show`, fill .env (see `rag init`).",
+          file=sys.stderr)
+    for issue in issues:
+        print(f"  - {issue}", file=sys.stderr)
+
+
 def main(argv: list[str] | None = None) -> int:
     """Program entry point. Returns the process exit code."""
 
     tokens = sys.argv[1:] if argv is None else argv
     quiet_backend_logging()
+    # Load .env once at startup so every subcommand (build/query/index/...)
+    # sees the configured env vars, not just the ones already in the shell.
+    # override=True: .env is the authoritative config source; a stale value
+    # exported in the shell (e.g. an old proxy key) must not shadow the
+    # key/model/endpoint written in .env.
+    load_dotenv(override=True)
+    _remind_missing_model_config(tokens)
     if (
         tokens
         and tokens[0] == "index"

@@ -150,6 +150,15 @@ def _create_rag_instance(
     kwargs.setdefault("lightrag_kwargs", _lightrag_kwargs_from_env())
     if lightrag_dir:
         kwargs["lightrag"] = load_existing_lightrag(lightrag_dir)
+    else:
+        # No pre-built LightRAG: RAGAnything builds its own, so it needs the
+        # OpenAI-compatible model functions handed in explicitly. Without them
+        # _initialize_lightrag aborts with "llm_model_func must be provided
+        # when LightRAG is not pre-initialized". Same env source as
+        # load_existing_lightrag, so LLM/embedding routing is identical.
+        llm_model_func, embedding_func = _build_model_funcs()
+        kwargs.setdefault("llm_model_func", llm_model_func)
+        kwargs.setdefault("embedding_func", embedding_func)
     return rag.RAGAnything(config=config, **kwargs)
 
 
@@ -188,25 +197,28 @@ async def _initialize_lightrag_storages(instance: Any) -> None:
     await instance.initialize_storages()
 
 
-def load_existing_lightrag(working_dir: str) -> Any:
-    """Load an existing LightRAG storage directory and return the instance.
+def _build_model_funcs() -> tuple[Any, Any]:
+    """Build OpenAI-compatible ``llm_model_func`` and ``embedding_func`` from env.
 
-    Mirrors the official ``load_existing_lightrag`` example: build ``LightRAG``
-    with OpenAI-compatible model functions taken from the environment
-    (``OPENAI_API_KEY``, ``OPENAI_BASE_URL``, ``LLM_MODEL``,
-    ``EMBEDDING_MODEL``), then initialize its storages so existing data is
-    reloaded. Raises :class:`rag_cli._deps.RagUnavailable` with install hints
-    when ``lightrag`` or its model dependencies are missing.
+    Shared by :func:`load_existing_lightrag` (which wraps them in a ``LightRAG``
+    instance) and :func:`_create_rag_instance` (which hands them straight to
+    :class:`RAGAnything` when no pre-built LightRAG is supplied). The LLM func
+    targets ``OPENAI_BASE_URL`` while the embedding func targets
+    ``EMBEDDING_BASE_URL`` (falling back to ``OPENAI_BASE_URL``), so a
+    local/Ollama embedding endpoint can be paired with a remote chat endpoint.
+    ``EMBEDDING_API_KEY`` overrides ``OPENAI_API_KEY`` for embeddings when set.
+
+    Raises :class:`rag_cli._deps.RagUnavailable` with install hints when
+    ``lightrag`` or its model dependencies are missing.
     """
 
     try:
-        from lightrag import LightRAG
         from lightrag.llm.openai import openai_complete_if_cache, openai_embed
         from lightrag.utils import EmbeddingFunc
     except ImportError as exc:
         raise _deps.RagUnavailable(
-            "Loading an existing LightRAG instance requires the 'lightrag' "
-            "package (installed together with raganything):\n"
+            "Building model functions requires the 'lightrag' package "
+            "(installed together with raganything):\n"
             f"  pip install -e '.[rag]'   (import error: {exc})"
         ) from exc
 
@@ -214,12 +226,21 @@ def load_existing_lightrag(working_dir: str) -> Any:
     api_key = os.environ.get("OPENAI_API_KEY", "").strip()
     if not api_key:
         raise ValueError(
-            "OPENAI_API_KEY is required to load an existing LightRAG instance."
+            "OPENAI_API_KEY is required to build the LLM/embedding model functions."
         )
     model = cfg.llm_model or "gpt-4o-mini"
     embedding_model = cfg.embedding_model or "text-embedding-3-large"
     embedding_dim = int(os.environ.get("EMBEDDING_DIM", "3072"))
     max_token_size = int(os.environ.get("EMBEDDING_MAX_TOKEN_SIZE", "8192"))
+
+    # Embedding may live on a different endpoint (e.g. local Ollama) than the
+    # LLM. Falls back to the OpenAI base URL / key when not set explicitly.
+    embedding_base_url = (
+        os.environ.get("EMBEDDING_BASE_URL", "").strip() or cfg.openai_base_url
+    )
+    embedding_api_key = (
+        os.environ.get("EMBEDDING_API_KEY", "").strip() or api_key
+    )
 
     def llm_model_func(prompt: str, system_prompt: Any = None,
                        history_messages: list[Any] | None = None, **kwargs: Any) -> Any:
@@ -239,10 +260,39 @@ def load_existing_lightrag(working_dir: str) -> Any:
         func=partial(
             openai_embed.func,
             model=embedding_model,
-            api_key=api_key,
-            base_url=cfg.openai_base_url,
+            api_key=embedding_api_key,
+            base_url=embedding_base_url,
         ),
     )
+    return llm_model_func, embedding_func
+
+
+def load_existing_lightrag(working_dir: str) -> Any:
+    """Load an existing LightRAG storage directory and return the instance.
+
+    Mirrors the official ``load_existing_lightrag`` example: build ``LightRAG``
+    with OpenAI-compatible model functions taken from the environment
+    (``OPENAI_API_KEY``, ``OPENAI_BASE_URL``, ``LLM_MODEL``,
+    ``EMBEDDING_MODEL``). The LLM function uses ``OPENAI_BASE_URL`` while the
+    embedding function uses ``EMBEDDING_BASE_URL`` (falling back to
+    ``OPENAI_BASE_URL`` when unset), so a local/Ollama embedding endpoint can
+    be paired with a remote chat endpoint. ``EMBEDDING_API_KEY`` overrides
+    ``OPENAI_API_KEY`` for embeddings when set. Storages are initialized so
+    existing data is reloaded. Raises
+    :class:`rag_cli._deps.RagUnavailable` with install hints when ``lightrag``
+    or its model dependencies are missing.
+    """
+
+    try:
+        from lightrag import LightRAG
+    except ImportError as exc:
+        raise _deps.RagUnavailable(
+            "Loading an existing LightRAG instance requires the 'lightrag' "
+            "package (installed together with raganything):\n"
+            f"  pip install -e '.[rag]'   (import error: {exc})"
+        ) from exc
+
+    llm_model_func, embedding_func = _build_model_funcs()
     instance = LightRAG(
         working_dir=working_dir,
         llm_model_func=llm_model_func,

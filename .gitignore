@@ -10,14 +10,49 @@ dist/
 .venv/
 venv/
 
-# Environment / secrets
+# Environment / secrets (keep the .env.example template tracked)
 .env
+.env.*
+!.env.example
+!.env.template
 
-# Local runtime artifacts
-rag_storage/
+# Security / sensitive files — keys, certs, credentials, private data
+*.pem
+*.key
+*.crt
+*.cer
+*.p12
+*.pfx
+*.jks
+*.secret
+*.secrets
+*.credentials
+*.credentials.json
+id_rsa
+id_ed25519
+*.kdbx
+
+# Logs may embed API keys / request payloads — never commit
+*.log
+
+# Local runtime artifacts (AI graph storage + parse output)
+rag_storage*
 output/
 parsed/
 .omc/
+
+# Claude Code local state (local tooling config, not project source)
+.claude/
+
+# LightRAG / RAGAnything / vector-store caches
+.lightrag/
+.rag_cache/
+.vectorstore/
+.embeddings_cache/
+.llm_cache/
+.model_cache/
+.hf_cache/
+.huggingface/
 
 # Test / tooling caches
 .pytest_cache/

@@ -32,6 +32,8 @@ CONFIG_ENV_KEYS = (
     "EMBEDDING_BINDING",
     "OPENAI_API_KEY",
     "OPENAI_BASE_URL",
+    "EMBEDDING_API_KEY",
+    "EMBEDDING_BASE_URL",
     "LIGHTRAG_KV_STORAGE",
     "LIGHTRAG_VECTOR_STORAGE",
     "LIGHTRAG_GRAPH_STORAGE",
@@ -42,6 +44,7 @@ API_KEY_ENV_KEYS = (
     "OPENAI_API_KEY",
     "LIGHTRAG_API_KEY",
     "EMBEDDING_BINDING_API_KEY",
+    "EMBEDDING_API_KEY",
 )
 
 DEFAULT_PARSER = "mineru"
@@ -67,6 +70,8 @@ class RagConfig:
     embedding_binding: str | None = None
     openai_api_key_present: bool = False
     openai_base_url: str | None = None
+    embedding_api_key_present: bool = False
+    embedding_base_url: str | None = None
     lightrag_kv_storage: str | None = None
     lightrag_vector_storage: str | None = None
     lightrag_graph_storage: str | None = None
@@ -102,6 +107,8 @@ class RagConfig:
             embedding_binding=get("EMBEDDING_BINDING") or None,
             openai_api_key_present=bool(get("OPENAI_API_KEY")),
             openai_base_url=get("OPENAI_BASE_URL") or None,
+            embedding_api_key_present=bool(get("EMBEDDING_API_KEY")),
+            embedding_base_url=get("EMBEDDING_BASE_URL") or None,
             lightrag_kv_storage=get("LIGHTRAG_KV_STORAGE") or None,
             lightrag_vector_storage=get("LIGHTRAG_VECTOR_STORAGE") or None,
             lightrag_graph_storage=get("LIGHTRAG_GRAPH_STORAGE") or None,
@@ -124,6 +131,8 @@ class RagConfig:
             "embedding_binding": self.embedding_binding,
             "openai_api_key_present": self.openai_api_key_present,
             "openai_base_url": self.openai_base_url,
+            "embedding_api_key_present": self.embedding_api_key_present,
+            "embedding_base_url": self.embedding_base_url,
             "lightrag_kv_storage": self.lightrag_kv_storage,
             "lightrag_vector_storage": self.lightrag_vector_storage,
             "lightrag_graph_storage": self.lightrag_graph_storage,
@@ -189,6 +198,23 @@ def build_backend_config(overrides: dict[str, Any] | None = None) -> Any:
     return config_cls(**overrides)
 
 
+def model_config_issues(cfg: RagConfig) -> list[str]:
+    """Return human-readable issues when the LLM/embedding model config is incomplete.
+
+    Used to remind the user before running a command that calls the model
+    (``build``/``query``/``index``). Checks presence only, not validity.
+    """
+
+    issues: list[str] = []
+    if not cfg.openai_api_key_present:
+        issues.append("OPENAI_API_KEY is not set (required for LLM/embedding calls)")
+    if not cfg.llm_model:
+        issues.append("LLM_MODEL is not set")
+    if not cfg.embedding_model:
+        issues.append("EMBEDDING_MODEL is not set")
+    return issues
+
+
 def validate_config(cfg: RagConfig) -> list[str]:
     """Return a list of human-readable configuration issues (empty = OK)."""
 
@@ -201,10 +227,5 @@ def validate_config(cfg: RagConfig) -> list[str]:
         issues.append(
             f"PARSE_METHOD='{cfg.parse_method}' is not one of {list(PARSE_METHODS)}"
         )
-    if not cfg.openai_api_key_present:
-        issues.append("OPENAI_API_KEY is not set (required for LLM/embedding calls)")
-    if not cfg.llm_model:
-        issues.append("LLM_MODEL is not set")
-    if not cfg.embedding_model:
-        issues.append("EMBEDDING_MODEL is not set")
+    issues.extend(model_config_issues(cfg))
     return issues
